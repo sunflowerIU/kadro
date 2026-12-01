@@ -127,7 +127,7 @@ export function fadeGain(clip: Clip, local: number): number {
 export function clipHasAudio(clip: Clip, media: Map<string, MediaAsset>): boolean {
   const m = clip.mediaId ? media.get(clip.mediaId) : undefined;
   // The sound of a video can sit on an audio track; a silent video has none to give.
-  if (clip.type === 'audio') return m?.kind !== 'video' || m.hasAudio;
+  if (clip.type === 'audio') return !!m?.path && m.hasAudio;
   if (clip.type !== 'video' || !m || clip.detached) return false;
   return m.hasAudio;
 }
