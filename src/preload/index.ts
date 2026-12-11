@@ -52,6 +52,8 @@ const api: VrApi = {
   decoderOpen: (spec) => ipcRenderer.invoke('decoder:open', spec),
   decoderRead: (id) => ipcRenderer.invoke('decoder:read', id),
   decoderClose: (id) => ipcRenderer.invoke('decoder:close', id),
+  trackBoundary: (spec) => ipcRenderer.invoke('boundary:track', spec),
+  cancelBoundary: (jobId) => ipcRenderer.invoke('boundary:cancel', jobId),
 
   listMods: () => ipcRenderer.invoke('mods:list'),
   listModCatalog: () => ipcRenderer.invoke('mods:catalog'),

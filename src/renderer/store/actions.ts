@@ -887,6 +887,14 @@ export async function reverseClip(clipId: string): Promise<void> {
       c.mediaId === f.clip.mediaId && Math.abs(c.in - f.clip.in) < 1e-3 && Math.abs(c.duration * c.speed - f.clip.duration * f.clip.speed) < 1e-3;
     const ids = st().linking && m.hasAudio ? withPartners(p, [clipId]).filter((id) => { const g = findClip(p, id); return g && same(g.clip); }) : [clipId];
     updateClips(ids, (c) => {
+      if (c.type === 'video' && c.boundary) {
+        const sourceLength = c.duration * c.speed;
+        const originalIn = c.in;
+        c.boundary.frames = c.boundary.frames
+          .filter((frame) => frame.sourceTime >= originalIn - 0.05 && frame.sourceTime <= originalIn + sourceLength + 0.05)
+          .map((frame) => ({ ...frame, sourceTime: Math.max(0, sourceLength - (frame.sourceTime - originalIn)) }))
+          .sort((a, b) => a.sourceTime - b.sourceTime);
+      }
       c.mediaId = rev.id;
       c.in = 0;
       c.name = `${m.name} (${t('tool.reverse').toLowerCase()})`;

@@ -2,13 +2,14 @@
 // MessagePorts straight to the workers; if a port is not connected yet the call
 // falls back to the main-process IPC handlers, which run the same code.
 import { api } from '../api';
-import type { DecoderSpec, ExportResult, ExportSpec, MatteSpec } from '../../shared/api';
+import type { BoundaryTrackResult, BoundaryTrackSpec, DecoderSpec, ExportResult, ExportSpec, MatteSpec } from '../../shared/api';
 
 type Role = 'decode' | 'encode';
 
 const ports: Partial<Record<Role, MessagePort>> = {};
 const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
 let seq = 1;
+const boundaryProgress = new Map<string, (value: number) => void>();
 
 window.addEventListener('message', (ev) => {
   const data = ev.data as { type?: string; role?: Role } | null;
@@ -16,6 +17,10 @@ window.addEventListener('message', (ev) => {
   const port = ev.ports[0];
   ports[data.role]?.close();
   port.onmessage = (m) => {
+    if (m.data?.event === 'boundaryProgress') {
+      boundaryProgress.get(m.data.jobId)?.(m.data.progress);
+      return;
+    }
     const { id, result, error } = m.data as { id: number; result?: unknown; error?: string };
     const p = pending.get(id);
     if (!p) return;
@@ -52,4 +57,10 @@ export const mediaWorker = {
   exportFinish: (jobId: string) => call<ExportResult>('encode', 'exportFinish', [jobId]),
   exportCancel: (jobId: string) => call<void>('encode', 'exportCancel', [jobId]),
   matteStart: (spec: MatteSpec) => call<string>('encode', 'matteStart', [spec]),
+  trackBoundary: async (spec: BoundaryTrackSpec, onProgress?: (value: number) => void): Promise<BoundaryTrackResult> => {
+    if (onProgress) boundaryProgress.set(spec.jobId, onProgress);
+    try { return await call<BoundaryTrackResult>('decode', 'trackBoundary', [spec]); }
+    finally { boundaryProgress.delete(spec.jobId); }
+  },
+  cancelBoundary: (jobId: string) => call<void>('decode', 'cancelBoundary', [jobId]),
 };

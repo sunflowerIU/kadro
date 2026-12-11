@@ -3,18 +3,20 @@ import { contentSize, layerBox, pointInBox } from '../core/geometry';
 import { setPropAt, propValue } from '../core/keyframes';
 import { findClip, mediaMap, projectDuration } from '../core/project';
 import { resolveScene, type LayerPlan } from '../core/scene';
+import { boundaryAt, setBoundaryFrame } from '../core/boundary';
 import { formatTimecode, parseTimecode } from '../core/time';
 import { measureText } from '../engine/text';
 import { player } from '../engine/player';
 import { useT } from '../i18n';
 import { shortcutLabel, withShortcut } from '../keymap';
-import { commitPreview, previewEdit, select, toast, useEditor } from '../store/editor';
+import { commitPreview, edit, previewEdit, select, toast, useEditor } from '../store/editor';
 import { setPrefs, usePrefs } from '../store/prefs';
 import { saveSnapshot, toggleLoop } from '../commands';
 import { openDialog, openProjectFile } from '../store/actions';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/controls';
 import { LevelMeter, ScopesPanel } from './Scopes';
+import type { BoundaryPoint } from '../core/types';
 
 interface StageBox {
   left: number;
@@ -91,6 +93,7 @@ export function Preview() {
         <div className="preview-stage" ref={stageRef} onPointerDown={onStagePointerDown}>
           <canvas ref={canvasRef} className="preview-canvas" style={{ left: box.left, top: box.top, width: box.width, height: box.height }} />
           <TransformOverlay box={box} />
+          <PropertyBoundaryEditor box={box} />
           {!hasClips && (
             <div className="preview-empty">
               <div>
@@ -110,6 +113,115 @@ export function Preview() {
       </div>
       <Transport stageRef={stageRef} />
     </div>
+  );
+}
+
+/** Direct manipulation of the video-relative polygon, using the same transform as WebGL. */
+function PropertyBoundaryEditor({ box }: { box: StageBox }) {
+  const project = useEditor((s) => s.project);
+  const selection = useEditor((s) => s.selection);
+  const playhead = useEditor((s) => s.playhead);
+  const playing = useEditor((s) => s.playing);
+  const t = useT();
+  if (playing || selection.length !== 1 || box.width === 0) return null;
+  const found = findClip(project, selection[0]);
+  if (!found || found.clip.type !== 'video' || !found.clip.boundary || found.track.locked) return null;
+  const clip = found.clip;
+  const boundary = clip.boundary;
+  if (!boundary) return null;
+  const media = mediaMap(project);
+  const m = clip.mediaId ? media.get(clip.mediaId) : undefined;
+  if (!m) return null;
+  const plan = resolveScene(project, playhead, media).find((p) => p.clip.id === clip.id && !p.tail);
+  if (!plan || plan.localTime < (boundary.startTime ?? 0)) return null;
+  const { width: W, height: H, fps } = project.settings;
+  const content = contentSize(clip, m, W, H);
+  const sourceTime = plan.sourceTime;
+  const points = boundaryAt(boundary.frames, sourceTime);
+  const cos = Math.cos(plan.rotation * Math.PI / 180);
+  const sin = Math.sin(plan.rotation * Math.PI / 180);
+  const flipX = clip.transform.flipH ? -1 : 1;
+  const flipY = clip.transform.flipV ? -1 : 1;
+  const toStage = (p: BoundaryPoint) => {
+    const x = (p.x - 0.5) * content.w * flipX * plan.scale;
+    const y = (p.y - 0.5) * content.h * flipY * plan.scale;
+    return { x: W / 2 + plan.x + x * cos - y * sin, y: H / 2 + plan.y + x * sin + y * cos };
+  };
+  const fromClient = (clientX: number, clientY: number): BoundaryPoint => {
+    const stage = document.querySelector('.preview-stage')!.getBoundingClientRect();
+    const k = box.width / W;
+    const x = (clientX - stage.left - box.left) / k - W / 2 - plan.x;
+    const y = (clientY - stage.top - box.top) / k - H / 2 - plan.y;
+    return {
+      x: Math.max(-1, Math.min(2, 0.5 + ((x * cos + y * sin) / plan.scale / content.w) * flipX)),
+      y: Math.max(-1, Math.min(2, 0.5 + ((-x * sin + y * cos) / plan.scale / content.h) * flipY)),
+    };
+  };
+  const update = (next: BoundaryPoint[], live = false) => {
+    const recipe = (d: import('immer').Draft<import('../core/types').Project>) => {
+      const c = d.tracks.flatMap((tr) => tr.clips).find((item) => item.id === clip.id);
+      if (c?.boundary) {
+        setBoundaryFrame(c.boundary, sourceTime, next, fps);
+        // Later frames were generated from the old outline. A correction is a
+        // new tracking anchor; keeping them would pull the outline back.
+        c.boundary.frames = c.boundary.frames.filter((f) => f.sourceTime <= sourceTime + 0.5 / fps);
+      }
+    };
+    if (live) previewEdit(recipe);
+    else edit(recipe);
+  };
+  const drag = (index: number) => (e: React.PointerEvent<SVGCircleElement>) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const original = points.map((p) => ({ ...p }));
+    const move = (ev: PointerEvent) => {
+      const next = original.map((p) => ({ ...p }));
+      next[index] = fromClient(ev.clientX, ev.clientY);
+      update(next, true);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      commitPreview();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  const add = (e: React.MouseEvent<SVGPolylineElement>) => {
+    e.stopPropagation();
+    const point = fromClient(e.clientX, e.clientY);
+    const display = points.map(toStage);
+    const target = toStage(point);
+    let nearest = 0;
+    let distance = Infinity;
+    for (let i = 0; i < display.length; i++) {
+      const a = display[i], b = display[(i + 1) % display.length];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const f = Math.max(0, Math.min(1, ((target.x - a.x) * dx + (target.y - a.y) * dy) / Math.max(1, dx * dx + dy * dy)));
+      const d = Math.hypot(target.x - a.x - f * dx, target.y - a.y - f * dy);
+      if (d < distance) { distance = d; nearest = i; }
+    }
+    const next = points.map((p) => ({ ...p }));
+    next.splice(nearest + 1, 0, point);
+    update(next);
+  };
+  const display = points.map(toStage);
+  return (
+    <svg className="property-editor" style={{ left: box.left, top: box.top, width: box.width, height: box.height }} viewBox={`0 0 ${W} ${H}`}>
+      <polygon className="property-editor-guide" points={display.map((p) => `${p.x},${p.y}`).join(' ')} />
+      <polyline className="property-editor-line" points={[...display, display[0]].map((p) => `${p.x},${p.y}`).join(' ')} onDoubleClick={add}>
+        <title>{t('boundary.addPoint')}</title>
+      </polyline>
+      {display.map((p, i) => <circle key={i} className="property-editor-handle" cx={p.x} cy={p.y} r={Math.max(5, 6 * W / Math.max(box.width, 1))}
+        onPointerDown={drag(i)} onContextMenu={(e) => {
+          e.preventDefault(); e.stopPropagation();
+          if (points.length > 3) update(points.filter((_, j) => j !== i));
+        }}>
+        <title>{t('boundary.movePoint')}</title>
+      </circle>)}
+    </svg>
   );
 }
 

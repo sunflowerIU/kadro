@@ -3859,6 +3859,39 @@ kbd {
 }
 
 /* Workshop accounts and moderation */
+.property-editor {
+  position: absolute;
+  z-index: 5;
+  overflow: visible;
+  pointer-events: none;
+}
+.property-editor-guide {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.65);
+  stroke-width: 1.5px;
+  stroke-dasharray: 5 5;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.property-editor-line {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: stroke;
+  cursor: crosshair;
+}
+.property-editor-handle {
+  fill: #fff;
+  stroke: #14232d;
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: all;
+  cursor: move;
+  filter: drop-shadow(0 1px 4px #000);
+}
+
+/* Workshop accounts and moderation */
 .ws-account-hint {
   margin: 0;
 }

@@ -138,6 +138,7 @@ export function makeClip(type: ClipType, partial: Partial<Clip> = {}): Clip {
     text: null,
     shape: null,
     overlay: null,
+    boundary: null,
     color: '#1e88e5',
     bgFill: 'none',
     bgColor: '#000000',
@@ -290,6 +291,16 @@ export function normalizeProject(raw: unknown): Project {
             },
             shape: c.type === 'shape' ? { ...defaultShape(c.shape?.kind), ...(c.shape ?? {}) } : null,
             overlay: c.type === 'overlay' && c.overlay ? { id: String(c.overlay.id), params: { ...(c.overlay.params ?? {}) }, colorA: c.overlay.colorA ?? '#ffffff', colorB: c.overlay.colorB ?? '#ffffff' } : null,
+            boundary: c.type === 'video' && c.boundary && Array.isArray(c.boundary.frames)
+              ? { ...c.boundary, startTime: Number.isFinite(c.boundary.startTime) ? Math.max(0, c.boundary.startTime) : 0,
+                  color: c.boundary.color ?? '#52e7ff', strokeWidth: c.boundary.strokeWidth ?? 6,
+                  glow: c.boundary.glow ?? 18, fillOpacity: c.boundary.fillOpacity ?? 12,
+                  drawDuration: c.boundary.drawDuration ?? 1.4, visible: c.boundary.visible !== false,
+                  frames: c.boundary.frames.filter((f) => Number.isFinite(f.sourceTime) && Array.isArray(f.points) && f.points.length >= 3)
+                    .map((f) => ({ sourceTime: f.sourceTime, confidence: f.confidence ?? 1,
+                      points: f.points.map((pt) => ({ x: Number(pt.x), y: Number(pt.y) })) }))
+                    .sort((a, b) => a.sourceTime - b.sourceTime) }
+              : null,
             animIn: { ...def.animIn, ...(c.animIn ?? {}) },
             animOut: { ...def.animOut, ...(c.animOut ?? {}) },
             transition: { ...def.transition, ...(c.transition ?? {}) },

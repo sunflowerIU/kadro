@@ -18,7 +18,7 @@ export const nodeBuildOptions = {
   format: 'cjs',
   target: 'node20',
   sourcemap: true,
-  external: ['electron', 'ffmpeg-static', 'ffprobe-static'],
+  external: ['electron', 'ffmpeg-static', 'ffprobe-static', '@techstark/opencv-js'],
   logLevel: 'info',
 };
 

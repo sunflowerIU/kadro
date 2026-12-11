@@ -24,6 +24,7 @@ export function trimStartTo(clip: Clip, newStart: number): void {
   clip.duration -= shift;
   clip.in = Math.max(0, clip.in + shift * clip.speed);
   shiftKeyframes(clip, -shift);
+  if (clip.boundary) clip.boundary.startTime = Math.max(0, (clip.boundary.startTime ?? 0) - shift);
 }
 
 export function trimEndTo(clip: Clip, newEnd: number): void {
@@ -143,6 +144,7 @@ export function setClipSpeed(p: Project, clipId: string, speed: number, media: M
     const ratio = duration / (oldEnd - clip.start);
     for (const k of clip.keyframes[prop] ?? []) k.t *= ratio;
   }
+  if (clip.boundary) clip.boundary.startTime = Math.max(0, (clip.boundary.startTime ?? 0) * (duration / (oldEnd - clip.start)));
   clip.duration = duration;
   shiftClipsAfter(track, oldEnd, clipEnd(clip) - oldEnd, clip.id);
 }

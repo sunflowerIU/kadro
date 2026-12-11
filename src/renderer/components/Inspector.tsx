@@ -1,12 +1,16 @@
 import type { Draft } from 'immer';
+import { useState } from 'react';
 import { ANIMATIONS, FILTERS, TRANSITIONS } from '../core/effects';
 import { fillScale, stretchOf } from '../core/geometry';
 import { isAnimated, keyframeAt, propValue, setPropAt, toggleKeyframe, clearKeyframes } from '../core/keyframes';
 import { defaultAdjust, defaultCrop, defaultTransform, defaultWheels, findClip, maxClipDuration, mediaMap, projectDuration } from '../core/project';
+import { uid } from '../core/project';
+import { boundaryAt, defaultBoundary } from '../core/boundary';
 import { clipHasAudio } from '../core/scene';
 import { formatTimecode } from '../core/time';
 import type { Adjust, AnimProp, BlendMode, Clip, FadeCurve, MediaAsset, Project, ShapeKind, ShapeStyle, TextAlign } from '../core/types';
 import { player } from '../engine/player';
+import { mediaWorker } from '../engine/mediaWorker';
 import { useLang, useT, type I18nKey } from '../i18n';
 import { addEffect, applyTransition, deleteSelection, detachAudio, FADE_CURVES, moveEffect, openDialog, removeEffect, restoreAudio, setFade, speedRecipe } from '../store/actions';
 import { oneGroup, partnersOf } from '../core/links';
@@ -122,6 +126,7 @@ export function Inspector() {
           </span>
         )}
         <ClipSection clip={clip} set={set} fps={project.settings.fps} />
+        {clip.type === 'video' && <PropertyBoundarySection clip={clip} set={set} project={project} playhead={playhead} media={m} />}
         {clip.type === 'text' && <TextSection clip={clip} set={set} />}
         {clip.type === 'color' && (
           <Section id="fill" title={t('sec.fill')}>
@@ -488,6 +493,77 @@ function WheelsSection({ clip, set }: { clip: Clip; set: Setter }) {
           <ColorWheelField key={k} label={t(`wheel.${k}` as I18nKey)} value={clip.wheels[k]} onChange={(v, f) => set((c) => void (c.wheels[k] = v), f)} />
         ))}
       </div>
+    </Section>
+  );
+}
+
+function PropertyBoundarySection({ clip, set, project, playhead, media }: { clip: Clip; set: Setter; project: Project; playhead: number; media: MediaAsset | undefined }) {
+  const t = useT();
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [progress, setProgress] = useState(0);
+  const boundary = clip.boundary;
+  const localAtPlayhead = Math.max(0, Math.min(clip.duration, playhead - clip.start));
+  const sourceTime = Math.max(clip.in, Math.min(clip.in + clip.duration * clip.speed, clip.in + (playhead - clip.start) * clip.speed));
+  const update = (recipe: (b: Draft<NonNullable<Clip['boundary']>>) => void, final: boolean) =>
+    set((c) => { if (c.boundary) recipe(c.boundary); }, final);
+  const track = async () => {
+    if (!boundary || !media || jobId) return;
+    const end = Math.min(media.duration - 1 / Math.max(1, media.fps), clip.in + clip.duration * clip.speed);
+    if (end - sourceTime < 0.2) { toast(t('boundary.noFrames'), 'error'); return; }
+    const points = boundaryAt(boundary.frames, sourceTime);
+    const ratio = Math.min(1, 720 / Math.max(media.width, media.height));
+    const width = Math.max(2, Math.round(media.width * ratio / 2) * 2);
+    const height = Math.max(2, Math.round(media.height * ratio / 2) * 2);
+    const id = uid();
+    setJobId(id);
+    setProgress(0);
+    try {
+      const result = await mediaWorker.trackBoundary({ jobId: id, path: media.path, sourceIn: sourceTime,
+        anchorTime: sourceTime, duration: end - sourceTime, points, width, height, fps: 12 }, setProgress);
+      // Do not apply an old analysis after the video has been replaced or removed.
+      const current = findClip(useEditor.getState().project, clip.id)?.clip;
+      if (current?.mediaId === clip.mediaId && current.boundary) {
+        set((c) => {
+          if (!c.boundary) return;
+          c.boundary.frames = [
+            ...c.boundary.frames.filter((f) => f.sourceTime < sourceTime - 0.5 / project.settings.fps),
+            ...result.frames,
+          ].sort((a, b) => a.sourceTime - b.sourceTime);
+        }, true);
+        toast(result.lostAt === null ? t('boundary.trackDone') : t('boundary.trackLost'), result.lostAt === null ? 'success' : 'info');
+      }
+    } catch (error) {
+      if (!(error instanceof Error && error.message === 'Tracking cancelled.')) toast(error instanceof Error ? error.message : t('boundary.trackFailed'), 'error');
+    } finally { setJobId(null); }
+  };
+  return (
+    <Section id="propertyBoundary" title={t('boundary.title')}>
+      {!boundary ? (
+        <>
+          <p className="panel-hint">{t('boundary.hint')}</p>
+          <button className="btn small" onClick={() => set((c) => void (c.boundary = defaultBoundary(sourceTime, localAtPlayhead)), true)}>{t('boundary.add')}</button>
+        </>
+      ) : (
+        <>
+          <p className="panel-hint">{t('boundary.editHint')}</p>
+          <ToggleField label={t('boundary.visible')} value={boundary.visible} onChange={(v) => update((b) => void (b.visible = v), true)} />
+          <SliderField label={t('boundary.start')} value={boundary.startTime ?? 0} min={0} max={Math.max(clip.duration, boundary.startTime ?? 0)} softMax={clip.duration}
+            step={1 / project.settings.fps} unit="s"
+            onChange={(v, f) => update((b) => void (b.startTime = Math.max(0, Math.min(clip.duration, v))), f)} />
+          <button className="btn small" onClick={() => update((b) => void (b.startTime = localAtPlayhead), true)}>{t('boundary.startHere')}</button>
+          <ColorField label={t('boundary.color')} value={boundary.color} onChange={(v, f) => update((b) => void (b.color = v), f)} />
+          <SliderField label={t('boundary.width')} value={boundary.strokeWidth} min={1} max={24} step={1} unit="px" onChange={(v, f) => update((b) => void (b.strokeWidth = v), f)} />
+          <SliderField label={t('boundary.glow')} value={boundary.glow} min={0} max={80} step={1} unit="px" onChange={(v, f) => update((b) => void (b.glow = v), f)} />
+          <SliderField label={t('boundary.fill')} value={boundary.fillOpacity} min={0} max={70} step={1} unit="%" onChange={(v, f) => update((b) => void (b.fillOpacity = v), f)} />
+          <SliderField label={t('boundary.draw')} value={boundary.drawDuration} min={0} max={8} step={0.1} unit="s" onChange={(v, f) => update((b) => void (b.drawDuration = v), f)} />
+          <div className="row">
+            <button className="btn small" disabled={!!jobId || !media} onClick={() => void track()}>{jobId ? `${t('boundary.tracking')} ${Math.round(progress * 100)}%` : t('boundary.track')}</button>
+            {jobId && <button className="btn small" onClick={() => void mediaWorker.cancelBoundary(jobId)}>{t('boundary.cancel')}</button>}
+            {!jobId && boundary.frames.length > 1 && <button className="btn small" onClick={() => update((b) => void (b.frames = [{ sourceTime, points: boundaryAt(b.frames, sourceTime), confidence: 1 }]), true)}>{t('boundary.clearTrack')}</button>}
+          </div>
+          {!jobId && <button className="btn small danger" onClick={() => set((c) => void (c.boundary = null), true)}>{t('boundary.remove')}</button>}
+        </>
+      )}
     </Section>
   );
 }

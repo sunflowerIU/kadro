@@ -4,6 +4,7 @@ import path from 'node:path';
 import { handleMediaProtocol, registerMediaScheme } from './protocol';
 import * as media from './media';
 import * as render from './render';
+import * as boundaryTracking from './boundaryTracking';
 import { ffmpegPath, ffmpegVersion, hwEncoders } from './ffmpeg';
 import * as autosave from './autosave';
 import * as mods from './mods';
@@ -348,6 +349,8 @@ function registerIpc(): void {
   ipcMain.handle('decoder:open', (_e, spec: DecoderSpec) => render.decoderOpen(spec));
   ipcMain.handle('decoder:read', (_e, id: string) => render.decoderRead(id));
   ipcMain.handle('decoder:close', (_e, id: string) => render.decoderClose(id));
+  ipcMain.handle('boundary:track', (_e, spec: import('../shared/api').BoundaryTrackSpec) => boundaryTracking.trackBoundary(spec));
+  ipcMain.handle('boundary:cancel', (_e, jobId: string) => boundaryTracking.cancelBoundary(jobId));
 
   ipcMain.on('app:setDirty', (_e, d: boolean, prompt: ClosePrompt) => {
     dirty = d;

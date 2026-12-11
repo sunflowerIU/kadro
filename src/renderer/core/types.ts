@@ -45,6 +45,30 @@ export interface ShapeStyle {
   radius: number;
 }
 
+/** Property corners are fractions of the source video's displayed frame. */
+export interface BoundaryPoint { x: number; y: number }
+
+export interface BoundaryFrame {
+  /** Seconds in the source file, so trims and speed changes retain alignment. */
+  sourceTime: number;
+  points: BoundaryPoint[];
+  /** Fraction of matched ground features accepted by the tracker. */
+  confidence: number;
+}
+
+export interface PropertyBoundary {
+  frames: BoundaryFrame[];
+  /** Seconds from the video clip's start before the outline becomes visible. */
+  startTime: number;
+  color: string;
+  strokeWidth: number;
+  glow: number;
+  fillOpacity: number;
+  /** Seconds from the clip's start to draw the complete outline. */
+  drawDuration: number;
+  visible: boolean;
+}
+
 /** One colour wheel: x, y in -1..1 (hue/strength), l = brightness -1..1. */
 export interface Wheel {
   x: number;
@@ -310,6 +334,8 @@ export interface Clip {
   text: TextStyle | null;
   shape: ShapeStyle | null;
   overlay: OverlayStyle | null;
+  /** Optional video-only property outline. Older projects omit it. */
+  boundary?: PropertyBoundary | null;
   color: string;
   /** What fills the frame around a picture that does not cover it (video and photos). */
   bgFill: BackgroundFill;

@@ -5,6 +5,7 @@
 import type { MessagePortMain } from 'electron';
 import { hwEncoders } from '../main/ffmpeg';
 import * as render from '../main/render';
+import * as boundaryTracking from '../main/boundaryTracking';
 
 type Handler = (...args: never[]) => unknown;
 
@@ -17,6 +18,7 @@ const handlers: Record<string, Handler> = {
   exportFinish: render.exportFinish,
   exportCancel: render.exportCancel,
   matteStart: render.matteStart,
+  cancelBoundary: boundaryTracking.cancelBoundary,
 };
 
 interface Request {
@@ -29,6 +31,12 @@ function serve(port: MessagePortMain): void {
   port.on('message', async (e) => {
     const { id, method, args } = e.data as Request;
     try {
+      if (method === 'trackBoundary') {
+        const spec = args[0] as import('../shared/api').BoundaryTrackSpec;
+        const result = await boundaryTracking.trackBoundary(spec, (progress) => port.postMessage({ event: 'boundaryProgress', jobId: spec.jobId, progress }));
+        port.postMessage({ id, result });
+        return;
+      }
       const fn = handlers[method];
       if (!fn) throw new Error(`Unknown method ${method}`);
       port.postMessage({ id, result: await fn(...args) });

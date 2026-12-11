@@ -53,6 +53,24 @@ export interface DecoderSpec {
   format?: 'yuv420p' | 'yuva420p' | 'rgba';
 }
 
+export interface BoundaryTrackSpec {
+  jobId: string;
+  path: string;
+  /** Source-file range, in seconds. Tracking starts at the marked frame. */
+  sourceIn: number;
+  duration: number;
+  anchorTime: number;
+  points: { x: number; y: number }[];
+  width: number;
+  height: number;
+  fps: number;
+}
+
+export interface BoundaryTrackResult {
+  frames: { sourceTime: number; points: { x: number; y: number }[]; confidence: number }[];
+  lostAt: number | null;
+}
+
 /** Bytes per decoded frame for a decoder format. */
 export function frameBytes(width: number, height: number, format: DecoderSpec['format'] = 'yuv420p'): number {
   if (format === 'rgba') return width * height * 4;
@@ -501,6 +519,8 @@ export interface VrApi {
   decoderOpen(spec: DecoderSpec): Promise<string>;
   decoderRead(id: string): Promise<Uint8Array | null>;
   decoderClose(id: string): Promise<void>;
+  trackBoundary(spec: BoundaryTrackSpec): Promise<BoundaryTrackResult>;
+  cancelBoundary(jobId: string): Promise<void>;
 
   listMods(): Promise<ModFile[]>;
   /** Example mods shipped with the app. */

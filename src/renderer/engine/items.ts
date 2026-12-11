@@ -13,6 +13,8 @@ import { hexToRgb, type DrawItem, type TexSource } from './gl';
 import { getFx, paramValues } from './fx/registry';
 import { rasterizeText } from './text';
 import { rasterizeShape } from './shape';
+import { boundaryAt } from '../core/boundary';
+import { rasterizeBoundary } from './boundary';
 import { slotSource } from './slot';
 
 export interface SourceProvider {
@@ -97,6 +99,21 @@ export function buildItems(
       hsl: hslActive(clip.hsl) ? hslVector(clip.hsl) : null,
       time: plan.localTime,
     });
+    if (clip.type === 'video' && clip.boundary?.visible && clip.boundary.frames.length > 0 &&
+        plan.localTime >= (clip.boundary.startTime ?? 0)) {
+      const points = boundaryAt(clip.boundary.frames, plan.sourceTime);
+      if (points.length >= 3) {
+        const raster = rasterizeBoundary(`${textCachePrefix}b:${clip.id}`, clip.boundary, points,
+          content.w, content.h, renderScale, plan.localTime);
+        items.push({
+          plan, content,
+          source: { key: `b:${clip.id}`, kind: 'element', el: raster.canvas,
+            width: raster.canvas.width, height: raster.canvas.height, version: raster.key },
+          adjust: NEUTRAL, wheels: null, colorize: null, chroma: NO_CHROMA,
+          blend: 'normal', effects: [], lut: null, curves: null, hsl: null, time: plan.localTime,
+        });
+      }
+    }
   }
   return items;
 }

@@ -14,6 +14,8 @@
     "start": "electron .",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "smoke": "node scripts/smoke.mjs",
+    "smoke:boundary": "node scripts/boundary-smoke.mjs",
+    "smoke:boundary-ui": "node scripts/boundary-ui-smoke.mjs",
     "dist": "node scripts/font-notices.mjs && npm run build && node scripts/make-icon.mjs && electron-builder --win --publish never",
     "dist:steam": "node scripts/font-notices.mjs && npm run build && node scripts/make-icon.mjs && electron-builder --win dir --x64 -c.extraMetadata.kadroStore=steam -c.directories.output=release/steam --publish never",
     "steam:upload": "node scripts/steam-upload.mjs",
@@ -134,6 +136,7 @@
     ]
   },
   "dependencies": {
+    "@techstark/opencv-js": "^4.12.0-release.1",
     "ffmpeg-static": "^5.3.0",
     "ffprobe-static": "^3.1.0"
   },
